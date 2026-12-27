@@ -116,7 +116,7 @@ let appClosing = Promise.resolve(); // settles once those apps are gone
 let appClosed = () => {};
 let closesLeft = 0;
 function pressHome() {
-  if (!helper) return goHome();
+  if (!helperReady) return goHome();
   clearTimeout(homeTimer);
   homeTimer = setTimeout(goHome, 700); // in case the helper isn't answering
   helperSend('home');
@@ -396,6 +396,7 @@ function registerShortcuts(homeAccel = config.homeKey) {
 
 /** Media keys Electron can't take (Browser Home, Browser Search), and typing into other apps. */
 let helper = null;
+let helperReady = false; // it takes a few seconds to start
 let quitting = false;
 function startHelper(delay = 0) {
   if (!WIN || quitting) return;
@@ -408,13 +409,15 @@ function startHelper(delay = 0) {
     );
     createInterface({ input: helper.stdout }).on('line', (raw) => {
       const [cmd, a, b] = raw.trim().split(' ');
-      if (cmd === 'home') helperHome();
+      if (cmd === 'ready') helperReady = true;
+      else if (cmd === 'home') helperHome();
       else if (cmd === 'closed' && --closesLeft <= 0) appClosed();
       else if (cmd === 'keyboard') openKeyboard(a, b ? Buffer.from(b, 'base64').toString('utf8') : '');
       else if (cmd === 'type-failed') goHome();
     });
     helper.on('exit', () => {
       helper = null;
+      helperReady = false;
       startHelper(10000);
     });
     helper.on('error', () => {});
@@ -450,6 +453,7 @@ function createKeyboardWindow() {
   kbWin.setAlwaysOnTop(true, 'screen-saver');
   kbWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   kbWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  kbWin.on('page-title-updated', (e) => e.preventDefault()); // keep its own title
   kbWin.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();

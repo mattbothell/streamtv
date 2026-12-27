@@ -25,11 +25,25 @@ function WaitFor([scriptblock]$test, $seconds = 20) {
   while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 200 }
   return $false
 }
-function Dummy($title, [switch]$Stubborn) {
-  $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\dummy-app.ps1`" -Title `"$title`""
-  if ($Stubborn) { $a += ' -Stubborn' }
-  Start-Process powershell.exe -ArgumentList $a -PassThru
+# A stand-in app. "stubborn" hides instead of closing, like apps that keep playing from the
+# notification area, and starts another program that has to be ended with it.
+$dummy = Join-Path $env:TEMP 'streamtv-dummy.exe'
+Add-Type -OutputAssembly $dummy -OutputType WindowsApplication -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System; using System.Diagnostics; using System.Windows.Forms;
+static class Dummy {
+  [STAThread] static void Main(string[] a) {
+    Form f = new Form(); f.Text = a[0]; f.Width = 500; f.Height = 300;
+    f.Shown += delegate { f.Activate(); };
+    if (a.Length > 1) {
+      ProcessStartInfo i = new ProcessStartInfo("ping.exe", "-t 127.0.0.1"); i.UseShellExecute = false; i.CreateNoWindow = true;
+      Process.Start(i);
+      f.FormClosing += delegate (object s, FormClosingEventArgs e) { e.Cancel = true; f.Hide(); };
+    }
+    Application.Run(f);
+  }
 }
+'@
+function Dummy($title, $kind) { Start-Process $dummy -ArgumentList (@($title, $kind) | Where-Object { $_ }) -PassThru }
 function CtrlShift($vk) { [K]::Press(0x11, 0x10, $vk) }
 
 $notepad = (Get-StartApps | Where-Object Name -eq 'Notepad' | Select-Object -First 1).AppID
@@ -37,7 +51,8 @@ Write-Host "Notepad is: $notepad"
 $data = Join-Path $env:APPDATA 'StreamTV'
 New-Item -ItemType Directory -Force $data | Out-Null
 $tile = @{ id = 'app:n'; kind = 'app'; name = 'Notepad'; appId = $notepad }
-[IO.File]::WriteAllText("$data\launcher.json", (@{ tiles = @($tile); view = 'grid' } | ConvertTo-Json -Depth 5))
+$site = @{ id = 'web:e'; kind = 'web'; name = 'Example'; url = 'https://example.com' }
+[IO.File]::WriteAllText("$data\launcher.json", (@{ tiles = @($tile, $site); view = 'grid' } | ConvertTo-Json -Depth 5))
 
 # Open before StreamTV: Home must leave this one alone.
 $bystander = Dummy 'Bystander'
@@ -75,14 +90,28 @@ Check 'Home from the remote keyboard brings StreamTV back' (WaitFor { [K]::Front
 
 Start-Sleep 1
 Check 'the app opens a fourth time' (OpenNotepad)
-$stubborn = Dummy 'Stubborn' -Stubborn
+$stubborn = Dummy 'Stubborn' 'stubborn'
 Check 'an app that hides instead of closing is on screen' (WaitFor { [K]::Front() -eq 'Stubborn' })
 $ping = @(Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Object ParentProcessId -eq $stubborn.Id)
 Check 'it has a child process' ($ping.Count -eq 1)
 CtrlShift 0x48
+Start-Sleep -Milliseconds 700
+Check 'the app was asked to close first, and only hid' (-not $stubborn.HasExited)
 Check 'Home ends an app that only hides itself' (WaitFor { $stubborn.HasExited } 8)
 Check 'and what it started' (WaitFor { -not (Get-Process -Id $ping[0].ProcessId -ErrorAction SilentlyContinue) } 5)
 Check 'and the app behind it' (NoNotepad)
+
+# The second tile is a website.
+function Edge { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -match 'edge-profile' }
+Start-Sleep 1
+[K]::Press(0x27)
+Start-Sleep -Milliseconds 300
+[K]::Press(0x0D)
+Check 'a website opens' (WaitFor { (Edge) -and [K]::Front() -ne 'StreamTV' })
+Start-Sleep 1
+[K]::Press(0xAC)
+Check 'Home closes the website' (WaitFor { -not (Edge) } 8)
+Check 'Home from a website brings StreamTV back' (WaitFor { [K]::Front() -eq 'StreamTV' } 5)
 
 Check 'an app from before StreamTV is still running' (-not $bystander.HasExited)
 Check 'Windows Explorer is still running' ([bool](Get-Process explorer -ErrorAction SilentlyContinue))

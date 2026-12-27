@@ -8,7 +8,7 @@ apps that starts with Windows and is driven by an IR remote through a FLIRC USB 
   open full screen in Microsoft Edge with their own profile (Edge plays protected video;
   plain Electron can't). Other links (e.g. `steam://open/bigpicture`) open their own app.
 - **Remote**: arrows, OK (Enter; hold for Move/Remove), Back (Esc), Menu (F10), and a
-  system-wide **Home** that brings StreamTV back from any app and closes an open website:
+  system-wide **Home** that brings StreamTV back from any app and closes that app or website, so it doesn't play on:
   the **Browser Home** media key (set your remote's Home button to it in FLIRC) or
   **Ctrl+Shift+H** on a keyboard. Menu › Remote buttons learns other keys.
 - **Remote keyboard**: in any app's search box, press **Browser Search** on the remote (set a

@@ -17,6 +17,11 @@ Decisions already made with the owner:
   (build/icon.svg). It must look standalone, not like part of Fieldhouse. The mockups were
   approved; show new visuals for approval before building them.
 - Home: Ctrl+Shift+H and the Browser Home media key (input-helper.ps1), shown in the top bar.
+- Home closes the app that was open (1.3.1, owner's request): the one on screen plus windows
+  opened since the last launch. Polite close first, force-ended after 1.5 s. Apps already open
+  before the launch and not on screen, and Windows itself, are left alone.
+- test/home-test.ps1 runs the real app on a GitHub Windows machine on every push to main or
+  test/** (.github/workflows/windows-test.yml). Use it before releasing Windows changes.
 - Remote keyboard (1.2): Browser Search or Ctrl+Shift+K opens src/Keyboard.tsx in a
   see-through always-on-top window over the app on screen; Done hides it, and
   input-helper.ps1 brings the app back and types the text with SendInput (Unicode). Layout ABC or QWERTY (1.3, Menu › Pop-up
