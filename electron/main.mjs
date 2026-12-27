@@ -109,6 +109,34 @@ function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
+/** The Home key: back to StreamTV, closing the app that was open so it doesn't play on. The
+ *  helper notes what's on screen, answers "home" (goHome), then closes it and answers "closed". */
+let homeTimer;
+let appClosing = Promise.resolve(); // settles once those apps are gone
+let appClosed = () => {};
+let closesLeft = 0;
+function pressHome() {
+  if (!helper) return goHome();
+  clearTimeout(homeTimer);
+  homeTimer = setTimeout(goHome, 700); // in case the helper isn't answering
+  helperSend('home');
+}
+function helperHome() {
+  clearTimeout(homeTimer);
+  appClosed();
+  closesLeft = 1;
+  appClosing = new Promise((resolve) => {
+    appClosed = resolve;
+    setTimeout(resolve, 5000);
+  });
+  // With the remote keyboard open, the helper saw that on screen, not the app under it.
+  if (kbWin?.isVisible() && kbTarget) {
+    closesLeft++;
+    helperSend(`close ${kbTarget}`);
+  }
+  goHome();
+}
+
 /** Brings the launcher back to the front, over whatever app is open. */
 function goHome() {
   if (!win) return createWindow();
@@ -231,6 +259,9 @@ function closeWebsite() {
 let launchFallback;
 async function launch(tile) {
   clearTimeout(launchFallback);
+  // Opening an app that is still closing would just bring back the old copy.
+  await appClosing;
+  helperSend('launching');
   if (tile.kind === 'web') {
     if (!/^https?:\/\//i.test(tile.url)) {
       // Other links (steam://open/bigpicture and the like) go to the app that owns them.
@@ -355,7 +386,7 @@ function registerShortcuts(homeAccel = config.homeKey) {
   } catch {}
   if (!homeAccel) return false;
   try {
-    return globalShortcut.register(homeAccel, goHome);
+    return globalShortcut.register(homeAccel, pressHome);
   } catch {
     return false;
   }
@@ -377,7 +408,8 @@ function startHelper(delay = 0) {
     );
     createInterface({ input: helper.stdout }).on('line', (raw) => {
       const [cmd, a, b] = raw.trim().split(' ');
-      if (cmd === 'home') goHome();
+      if (cmd === 'home') helperHome();
+      else if (cmd === 'closed' && --closesLeft <= 0) appClosed();
       else if (cmd === 'keyboard') openKeyboard(a, b ? Buffer.from(b, 'base64').toString('utf8') : '');
       else if (cmd === 'type-failed') goHome();
     });

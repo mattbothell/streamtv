@@ -1,0 +1,23 @@
+# Runs StreamTV on a real Windows machine (it is written on a Mac). See test/home-test.ps1.
+name: Windows test
+on:
+  push:
+    branches: [main, 'test/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  home:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win dir --publish never
+      - name: Home closes the open app
+        shell: powershell
+        run: ./test/home-test.ps1
